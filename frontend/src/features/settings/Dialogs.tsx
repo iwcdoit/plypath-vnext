@@ -102,28 +102,27 @@ export function ResumeDialog({detail,options,patch,profiles,notify,close,started
 }) {
   const {task,runs}=detail;
   const [changes,setChanges]=useState(patch);
-  const [budget,setBudget]=useState(task.max_runs);
-  const [balance,setBalance]=useState(task.allow_account_balance);
   const [fresh,setFresh]=useState(recovery==="identity");
   const [connection,chooseConnection]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   async function start(event:FormEvent) {
     event.preventDefault();
-    if(busy || budget<=runs.length || (recovery&&!connection))return;
+    if(busy || (recovery&&!connection))return;
     setBusy(true);
     try {
-      await api(taskPath(task.id)+"/resume",{request_id:crypto.randomUUID(),max_runs:budget,fresh_session:fresh,
-        allow_account_balance:balance,execution_options:Object.keys(changes).length?changes:null});
+      const nextMax = Math.min(100, Math.max(task.max_runs, runs.length + 20));
+      await api(taskPath(task.id)+"/resume",{request_id:crypto.randomUUID(),max_runs:nextMax,fresh_session:fresh,
+        allow_account_balance:true,execution_options:Object.keys(changes).length?changes:null});
       started();
     }catch(failure){setError(describeError(failure));}
     finally{setBusy(false);}
   }
-  return <Dialog title={recovery?"选择账号并接续同一任务":"继续任务"} description={`已使用 ${runs.length} 次调用。本次继续将启动一次运行。`} onClose={close}
-    footer={<><Button onClick={close}>取消</Button><Button variant="primary" form="resume-form" type="submit" disabled={busy || budget <= runs.length || (!!recovery&&!connection)}>开始接续</Button></>}>
+  return <Dialog title={recovery?"切换模型并继续":"继续任务"} description="可沿用当前上下文，或直接切换其他可用模型继续推进。" onClose={close}
+    footer={<><Button onClick={close}>取消</Button><Button variant="primary" form="resume-form" type="submit" disabled={busy || (!!recovery&&!connection)}>继续</Button></>}>
     <form id="resume-form" className="option-stack" onSubmit={event=>void start(event)}>
-      {recovery&&<Field label="负责人和账号连接" hint={recovery==="identity"?"接续将使用已保存的任务与 Git 工作区，并在选中的账号上开始新会话。":"可选择已配置的连接，或在额度恢复后继续使用同一账号。"}>
-        <Select label="负责人和账号连接" value={connection} placeholder="请选择连接" disabled={busy}
+      {recovery&&<Field label="选择接续模型">
+        <Select label="选择接续模型" value={connection} placeholder="请选择模型" disabled={busy}
           items={ownerChoices(profiles)} onChange={id=>{
             chooseConnection(id);
             setChanges(current=>({...current,...((current.owner_profile_id || options.owner_profile_id)===id?{}:ownerChange()),owner_profile_id:id,scope:"task"}));
@@ -131,10 +130,7 @@ export function ResumeDialog({detail,options,patch,profiles,notify,close,started
       </Field>}
       {(!recovery||connection)&&<RunOptions profiles={profiles} options={{...options,...changes}} taskDefault={task.default_execution_options?.owner_profile_id || task.current_owner}
         ownerPinned={!!recovery} onChange={value=>setChanges({...changes,...value})} notify={notify} disabled={busy}/>}
-      <label className="field">任务调用上限<input className="text-input" min={task.max_runs} max={100} type="number" required value={budget} onChange={event=>setBudget(Number(event.target.value))}/></label>
-      {runs.length >= budget && <p className="warning-text">已达到任务调用上限，请在需要时手动调整。</p>}
-      <label className="check-row"><input type="checkbox" checked={balance} onChange={event=>setBalance(event.target.checked)}/>允许原生账号余额计费</label>
-      <label className="check-row"><input type="checkbox" checked={fresh} disabled={recovery==="identity"} onChange={event=>setFresh(event.target.checked)}/>从任务快照开始新会话</label>
+      <label className="check-row"><input type="checkbox" checked={fresh} disabled={recovery==="identity"} onChange={event=>setFresh(event.target.checked)}/>开启全新会话（不继承旧私密会话）</label>
       {error&&<p role="alert" className="inline-error">{error}</p>}
     </form>
   </Dialog>;

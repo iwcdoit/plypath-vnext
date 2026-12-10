@@ -33,7 +33,7 @@ export const priorities: Record<Priority, string> = {
   thorough: "系统",
 };
 const standardProfiles: Record<string, string> = {
-  "codex-local":"Codex", "claude-local":"Claude Code", "deepseek-local":"DeepSeek", "gemini-local":"Gemini", "opencode-local":"OpenCode",
+  "codex-local":"Codex", "claude-local":"Claude Code", "deepseek-local":"DeepSeek", "antigravity-local":"Antigravity", "gemini-local":"Gemini", "opencode-local":"OpenCode",
   "cursor-local":"Cursor", "qoder-local":"Qoder", auto:"自主选择",
 };
 export const profileName = (p?: Profile, id?: string) => p?.display_name || standardProfiles[id || p?.id || ""]

@@ -95,6 +95,51 @@ async def account_status(profile: dict, limits=True) -> dict:
             )
             if status.get("loggedIn"):
                 result["identity"] = hashlib.sha256(str(status.get("email")).encode()).hexdigest()
+        elif profile["adapter"] == "antigravity_cli":
+            process = await asyncio.create_subprocess_exec(
+                *native_prefix(profile),
+                "usage",
+                "--json",
+                env=native_environment(profile=profile),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            try:
+                out, err = await asyncio.wait_for(process.communicate(), 15)
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
+            raw_text = (out + err).decode(errors="replace")
+            try:
+                data = json.loads(out)
+            except (ValueError, TypeError):
+                data = {}
+            if data.get("status") == "SUCCESS":
+                result.update(
+                    authenticated="yes",
+                    account_mode="subscription",
+                    plan="Antigravity",
+                    source="native_cli_usage",
+                )
+                limits_map = {}
+                groups = (((data.get("command") or {}).get("data") or {}).get("groups") or [])
+                for group in groups:
+                    for bucket in group.get("buckets") or []:
+                        rem = bucket.get("remaining_fraction")
+                        if not isinstance(rem, (int, float)):
+                            continue
+                        bucket_id = bucket.get("id") or f"{group.get('name', 'quota')}-{bucket.get('window', '')}"
+                        window = bucket.get("window")
+                        limits_map[bucket_id] = {
+                            "usedPercent": max(0, min(100, round((1.0 - float(rem)) * 100))),
+                            "windowDurationMins": 300 if window == "5h" else 10080 if window == "weekly" else None,
+                            "resetsAt": bucket.get("reset_time"),
+                        }
+                if limits_map:
+                    result["limits"] = limits_map
+            elif "auth" in raw_text.lower() or "login" in raw_text.lower():
+                result.update(authenticated="no", source="native_cli_usage")
         elif profile["adapter"] == "cursor_cli":
             process = await asyncio.create_subprocess_exec(
                 *native_prefix(profile),

@@ -4,7 +4,7 @@ import { Button, Select, Status, Tooltip } from "../../components/ui/primitives"
 import { taskStatus, taskTitle } from "../../lib/display";
 import type { Project, Task } from "../../lib/types";
 
-const filters = [["all","全部"],["active","进行中"],["waiting","待确认"],["delivered","已交付"]];
+const filters = [["all","全部"],["active","进行中"],["delivered","已有结果"]];
 
 export function Sidebar({projects,tasks,selected,choose,newTask,addProject,settings,appearance,connection,show}: {
   projects:Project[];tasks:Task[];selected:string|null;choose:(id:string)=>void;newTask:()=>void; addProject:()=>void;

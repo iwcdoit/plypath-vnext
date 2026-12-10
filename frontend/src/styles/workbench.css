@@ -237,9 +237,28 @@ summary::-webkit-details-marker { display: none; }
 .loading-view { flex:1; display:grid; align-content:center; justify-items:center; gap:12px; color:var(--muted); }
 .service-banner { display:flex; align-items:center; gap:8px; padding:8px var(--gutter); background:var(--wait-bg); color:var(--wait); font-size:12px; }
 .new-task-view { flex:1; min-height:0; overflow:auto; width:100%; max-width:1040px; margin:auto; padding:clamp(48px,13vh,136px) var(--gutter) 24px; }
-.new-task-heading { margin-bottom:23px; }
-.new-task-heading h1 { font-weight:680; font-size:clamp(26px,3vw,38px); line-height:1.35; letter-spacing:-.035em; margin:9px 0 6px; }
-.new-task-heading p { color:var(--secondary); font-size:14px; }
+.new-task-heading { margin-bottom:18px; }
+.new-task-heading h1 { font-weight:680; font-size:clamp(26px,3vw,36px); line-height:1.35; letter-spacing:-.035em; margin:6px 0 6px; }
+.new-task-heading p { color:var(--secondary); font-size:13.5px; }
+.mode-strip { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.mode-pill {
+  display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px;
+  border:1px solid var(--border); background:var(--surface); color:var(--secondary);
+  font-size:13px; font-weight:550; cursor:pointer; transition:all .14s ease;
+}
+.mode-pill:hover { border-color:var(--strong-border); color:var(--ink); background:var(--hover); }
+.mode-pill-active { background:var(--primary); color:var(--primary-ink); border-color:var(--primary); }
+.mode-pill-active:hover { background:var(--primary); color:var(--primary-ink); border-color:var(--primary); opacity:.92; }
+.meta-pill-btn {
+  display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:6px;
+  background:var(--sunken); border:1px solid var(--border); color:var(--ink); font-size:12px; font-weight:550;
+}
+.meta-pill-btn:hover { border-color:var(--strong-border); background:var(--hover); }
+.meta-badge {
+  display:inline-flex; align-items:center; padding:2px 7px; border-radius:6px;
+  background:var(--focus-surface); color:var(--focus); font-size:11px; font-weight:600;
+}
+.quick-followup-bar { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
 .composer { background:var(--surface); border:1px solid var(--strong-border); border-radius:13px; box-shadow:0 2px 4px #1111; min-width:0; }
 .composer:focus-within { border-color:var(--focus); box-shadow:0 0 0 2px var(--focus-surface); }
 .composer textarea { display:block; box-sizing:border-box; width:100%; color:var(--ink); border:0; min-height:70px; max-height:24vh; resize:none; padding:13px 15px 4px; font-size:14px; line-height:1.65; outline:none; }

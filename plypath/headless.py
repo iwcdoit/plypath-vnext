@@ -20,9 +20,11 @@ AGENT_SPECS: dict[str, tuple[str, str]] = {
     "claude": ("claude_code_cli", "claude"),
     "dsh": ("deepseek_harness", "dsh"),
     "deepseek": ("deepseek_harness", "dsh"),
+    "agy": ("antigravity_cli", "agy"),
+    "antigravity": ("antigravity_cli", "agy"),
     "gemini": ("gemini_cli", "gemini"),
 }
-AUTO_ORDER = ("codex", "dsh", "gemini", "claude")
+AUTO_ORDER = ("codex", "dsh", "agy", "gemini", "claude")
 
 
 def normalize_agent(name: str | None) -> str:
@@ -31,15 +33,17 @@ def normalize_agent(name: str | None) -> str:
     key = name.strip().lower()
     if key == "deepseek":
         return "dsh"
-    if key in {"auto", "codex", "claude", "dsh", "gemini"}:
+    if key == "antigravity":
+        return "agy"
+    if key in {"auto", "codex", "claude", "dsh", "agy", "gemini"}:
         return key
-    raise DomainError("unsupported_agent", f"不支持的 Agent：{name}（可选：auto, codex, dsh, claude, gemini）", 422)
+    raise DomainError("unsupported_agent", f"不支持的 Agent：{name}（可选：auto, codex, dsh, agy, claude, gemini）", 422)
 
 
 def agent_inventory(data_dir: Path) -> list[dict]:
     health = HealthStore(data_dir)
     rows = []
-    for name in ("codex", "dsh", "claude", "gemini"):
+    for name in ("codex", "dsh", "agy", "claude", "gemini"):
         adapter_id, exe = AGENT_SPECS[name]
         path = shutil.which(exe)
         cooldown = health.cooldown_for(name)
@@ -141,7 +145,7 @@ async def _execute_once(
     if mode_spec.lightweight and not reasoning_effort:
         if adapter_id == "deepseek_harness":
             request["reasoning_effort_override"] = "off"
-        elif adapter_id in {"codex_cli", "claude_code_cli"}:
+        elif adapter_id in {"codex_cli", "claude_code_cli", "antigravity_cli"}:
             request["reasoning_effort_override"] = "low"
 
     started = time.monotonic()

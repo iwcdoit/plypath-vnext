@@ -86,8 +86,8 @@ class NativeAdapter:
             process = await asyncio.create_subprocess_exec(
                 executable, *args, env=environment, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            out, _ = await asyncio.wait_for(process.communicate(), 10)
-            help_text = out.decode(errors="replace")
+            out, err = await asyncio.wait_for(process.communicate(), 10)
+            help_text = (out + err).decode(errors="replace")
             compatible = (
                 "--json" in help_text and "--sandbox" in help_text
                 if self.adapter == "codex_cli"
@@ -97,6 +97,8 @@ class NativeAdapter:
                 and "--session-id" in help_text
                 and "--permission-mode" in help_text
                 if self.adapter == "deepseek_harness"
+                else ("--output-format" in help_text and "--input-format" in help_text)
+                if self.adapter == "antigravity_cli"
                 else ("--output-format" in help_text or "-p" in help_text)
                 if self.adapter == "gemini_cli"
                 else False
@@ -112,10 +114,10 @@ class NativeAdapter:
                 reason=None if compatible else "protocol_not_verified",
                 authenticated="unknown",
                 protocol="help_checked" if compatible else "unsupported",
-                resume="advertised" if "resume" in help_text else "unknown",
+                resume="advertised" if ("resume" in help_text or "--conversation" in help_text) else "unknown",
                 read_only=(
                     "native_sandbox"
-                    if (self.adapter in {"codex_cli", "gemini_cli"} or claude_readonly)
+                    if (self.adapter in {"codex_cli", "antigravity_cli", "gemini_cli"} or claude_readonly)
                     else "unsupported"
                 ),
                 tool_inventory="unknown",
@@ -165,6 +167,27 @@ class NativeAdapter:
                     if status.get("authMethod") == "api_key"
                     else "unknown"
                 )
+            elif self.adapter == "antigravity_cli":
+                process = await asyncio.create_subprocess_exec(
+                    *native_prefix(profile),
+                    "usage",
+                    "--json",
+                    env=environment,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                out, err = await asyncio.wait_for(process.communicate(), 10)
+                try:
+                    status = json.loads(out)
+                except (ValueError, TypeError):
+                    status = {}
+                if status.get("status") == "SUCCESS":
+                    report["authenticated"] = "yes"
+                    report["account_mode"] = "subscription"
+                else:
+                    raw_msg = (out + err).decode(errors="replace").lower()
+                    if "auth" in raw_msg or "login" in raw_msg:
+                        report["authenticated"] = "no"
             if self.adapter == "qoder_cli":
                 report["account_mode"] = (profile.get("connection_snapshot") or {}).get("billing_mode", "unknown")
             report.update(detected_at=now(), source="native_cli_probe")
@@ -248,6 +271,30 @@ class NativeAdapter:
             if request.get("repository_paths") or request.get("skip_git_repo_check"):
                 argv += ["--skip-git-repo-check"]
             argv += ["--json", *([session] if session else []), "-"]
+            return argv, env
+        if self.adapter == "antigravity_cli":
+            argv = [
+                profile["executable"],
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+            ]
+            if model:
+                argv += ["--model", model]
+            effort = profile.get("reasoning_effort") or request.get("reasoning_effort_override")
+            if effort:
+                argv += ["--effort", effort]
+            if request["workspace_mode"] == "read_only":
+                argv += ["--sandbox", "--mode", "plan"]
+            else:
+                argv += ["--mode", "accept-edits"]
+            if request.get("lightweight"):
+                argv += ["--disable-slash-commands"]
+            for repo_path in request.get("repository_paths") or []:
+                argv += ["--add-dir", repo_path]
+            if session:
+                argv += ["--conversation", session]
             return argv, env
         if self.adapter == "gemini_cli":
             argv = [profile["executable"], "--output-format", "stream-json"]
@@ -349,7 +396,9 @@ class NativeAdapter:
             limit=4 * 1024 * 1024,
         )
         content = request["prompt"]
-        if self.adapter == "claude_code_cli" and "--input-format" in argv:
+        if self.adapter == "antigravity_cli":
+            content = json.dumps({"event": "user", "message": {"content": content}}, ensure_ascii=False) + "\n"
+        elif self.adapter == "claude_code_cli" and "--input-format" in argv:
             from pathlib import Path
             blocks = [{"type": "text", "text": content}]
             for attachment in request.get("attachments", []):
@@ -493,6 +542,66 @@ class NativeAdapter:
                 )
                 if raw.get("is_error"):
                     events.append(AgentEvent("run_failed", {"message": raw.get("result", "native_error")}))
+        elif self.adapter == "antigravity_cli":
+            event_type = raw.get("event")
+            step = raw.get("step_update") or {}
+            res = raw.get("result") or {}
+            conv_id = raw.get("conversation_id") or step.get("conversation_id") or res.get("conversation_id")
+            if conv_id:
+                events.append(AgentEvent("session_ref", {"session_ref": conv_id}))
+            if event_type == "init":
+                init_payload = raw.get("init") or {}
+                if init_payload.get("model"):
+                    events.append(
+                        AgentEvent(
+                            "configuration_reported",
+                            {"model": init_payload["model"], "source": "native_cli_init"},
+                        )
+                    )
+            elif event_type == "step_update":
+                step_type = step.get("step_type")
+                if step_type == "agent_response" and step.get("text_delta"):
+                    events.append(AgentEvent("text_delta", {"text": str(step["text_delta"])}))
+                elif step_type == "tool":
+                    tool_info = step.get("tool_info") or {}
+                    native_item = {
+                        "id": f"step-{step.get('step_index', 0)}",
+                        "type": "mcp_tool_call",
+                        "tool": step.get("tool_name") or tool_info.get("name") or "tool",
+                        "arguments": tool_info.get("parameters"),
+                        "result": tool_info.get("output"),
+                        "error": tool_info.get("error"),
+                        "status": "completed" if step.get("state") == "DONE" else "running",
+                    }
+                    events.append(
+                        AgentEvent(
+                            "tool_finished" if step.get("state") == "DONE" else "tool_started",
+                            {"native_item": native_item},
+                        )
+                    )
+            elif event_type == "result":
+                if res.get("response") and res.get("status") == "SUCCESS":
+                    events.append(AgentEvent("text_final", {"text": str(res["response"]), "phase": "final"}))
+                usage = res.get("usage") or {}
+                if usage:
+                    events.append(
+                        AgentEvent(
+                            "usage_reported",
+                            dict(
+                                input_tokens=usage.get("input_tokens"),
+                                output_tokens=usage.get("output_tokens"),
+                                cache_read_tokens=usage.get("cache_read_tokens"),
+                                cache_write_tokens=None,
+                                reported_cost=None,
+                                currency=None,
+                                usage_source="native_cli",
+                            ),
+                        )
+                    )
+                if res.get("status") not in {None, "SUCCESS"} or res.get("error"):
+                    events.append(
+                        AgentEvent("run_failed", {"message": str(res.get("error") or res.get("status"))})
+                    )
         elif self.adapter == "gemini_cli":
             if raw.get("session_id"):
                 events.append(AgentEvent("session_ref", {"session_ref": raw["session_id"]}))

@@ -337,8 +337,11 @@ def create_app(data_dir: Path | None = None, *, run_agents: bool = True) -> Fast
                     results.append(item)
                     continue
                 report = await NativeAdapter(item["id"]).probe(bound)
+                updates = {"capability": report}
+                if report.get("availability") == "available" and not profile.get("enabled") and profile.get("capability") is None:
+                    updates["enabled"] = True
                 with kernel.store.transaction():
-                    kernel.store.patch("agent_profiles", profile["id"], capability=report)
+                    kernel.store.patch("agent_profiles", profile["id"], **updates)
                 item["capability"] = report
             results.append(item)
         return results

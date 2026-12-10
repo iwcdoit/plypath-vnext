@@ -48,6 +48,14 @@ RUNTIMES = {
             docs="https://github.com/deepseek-ai/DeepSeek-Harness",
         ),
         RuntimeDefinition(
+            "antigravity_cli",
+            "Antigravity",
+            ("agy",),
+            login_args=("acp", "--login"),
+            models_args=("models",),
+            docs="https://antigravity.google/docs/cli/reference",
+        ),
+        RuntimeDefinition(
             "gemini_cli",
             "Gemini",
             ("gemini",),
@@ -125,6 +133,7 @@ def validate_configuration(profile: dict, model=None, effort=None, speed="native
     if effort and runtime.id not in {
         "codex_cli",
         "claude_code_cli",
+        "antigravity_cli",
         "qoder_cli",
         "opencode_cli",
         "cursor_cli",

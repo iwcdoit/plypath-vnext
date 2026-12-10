@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shlex
+import shutil
 import threading
 from copy import deepcopy
 from pathlib import Path
@@ -54,6 +55,7 @@ class Kernel:
                         name="本机原生账号", mode="native", config_dir=None, enabled=True, generation=0,
                         billing_mode="unknown", status=None, created_at=now()))
             for runtime_id, profile_id, executable in (
+                ("antigravity_cli", "antigravity-local", "agy"),
                 ("gemini_cli", "gemini-local", "gemini"),
                 ("qoder_cli", "qoder-local", "qoder"),
                 ("cursor_cli", "cursor-local", "cursor-agent"),
@@ -61,7 +63,8 @@ class Kernel:
                 if not self.store.list("agent_profiles", id=profile_id):
                     self.store.insert("agent_profiles", dict(id=profile_id, adapter=runtime_id,
                         executable=executable, model=None, reasoning_effort=None, config_ref=None,
-                        enabled=False, capability=None))
+                        enabled=bool(shutil.which(executable)) if runtime_id == "antigravity_cli" else False,
+                        capability=None))
             for profile in self.store.list("agent_profiles"):
                 if not profile.get("connection_id"):
                     self.store.patch("agent_profiles", profile["id"],

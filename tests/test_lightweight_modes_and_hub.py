@@ -211,7 +211,7 @@ def test_mcp_hub_and_http_modes_api(tmp_path):
 
     agents_payload, is_err = mcp_server.handle_tool_call("plypath_agents", {}, data_dir)
     assert not is_err
-    assert {row["agent"] for row in agents_payload["agents"]} == {"codex", "dsh", "claude", "gemini"}
+    assert {row["agent"] for row in agents_payload["agents"]} == {"codex", "dsh", "agy", "claude", "gemini"}
 
     with TestClient(create_app(data_dir, run_agents=False), headers={"X-Plypath-Request": "1"}) as client:
         resp = client.get("/api/modes")
@@ -221,3 +221,83 @@ def test_mcp_hub_and_http_modes_api(tmp_path):
         assert "claude" in client.get("/api/health").json()["cooldowns"]
         reset = client.post("/api/health/reset")
         assert reset.status_code == 200 and reset.json()["cooldowns"] == {}
+
+
+def test_antigravity_adapter_command_stream_and_catalog_parsing(tmp_path):
+    from plypath.adapters.accounts import account_status
+    from plypath.adapters.catalog import model_catalog
+
+    adapter = NativeAdapter("antigravity_cli")
+    argv, _ = adapter.command(
+        {"executable": "agy", "model": "gemini-4-neon-high", "reasoning_effort": "high"},
+        {
+            "workspace_mode": "read_only",
+            "lightweight": True,
+            "session_ref": "conv-123",
+            "repository_paths": ["/tmp/repo-a"],
+        },
+    )
+    assert argv[:5] == ["agy", "--input-format", "stream-json", "--output-format", "stream-json"]
+    assert "--sandbox" in argv and "--mode" in argv and "plan" in argv
+    assert "--disable-slash-commands" in argv
+    assert "--conversation" in argv and "conv-123" in argv
+    assert "--add-dir" in argv and "/tmp/repo-a" in argv
+
+    events = []
+    for raw in (
+        {"event": "init", "conversation_id": "conv-456", "init": {"model": "gemini-4-neon-high"}},
+        {
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": "conv-456",
+                "step_index": 1,
+                "state": "DONE",
+                "step_type": "tool",
+                "tool_name": "run_command",
+                "tool_info": {"name": "run_command", "parameters": {"CommandLine": "git status"}, "output": "ok"},
+            },
+        },
+        {
+            "event": "step_update",
+            "step_update": {
+                "conversation_id": "conv-456",
+                "step_index": 2,
+                "state": "DONE",
+                "step_type": "agent_response",
+                "text_delta": "结论：正常",
+            },
+        },
+        {
+            "event": "result",
+            "result": {
+                "conversation_id": "conv-456",
+                "status": "SUCCESS",
+                "response": "结论：正常",
+                "usage": {"input_tokens": 120, "output_tokens": 30, "cache_read_tokens": 50},
+            },
+        },
+    ):
+        events.extend(adapter.normalize(raw))
+    assert any(e.kind == "session_ref" and e.payload["session_ref"] == "conv-456" for e in events)
+    assert any(e.kind == "tool_finished" and e.payload["native_item"]["tool"] == "run_command" for e in events)
+    assert any(e.kind == "text_final" and e.payload["text"] == "结论：正常" for e in events)
+    assert any(e.kind == "usage_reported" and e.payload["input_tokens"] == 120 for e in events)
+
+    fake_agy = tmp_path / "agy"
+    fake_agy.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        "if sys.argv[1:] == ['models']:\n"
+        "    print('gemini-4-neon-high\\tGemini 4 Neon (High)')\n"
+        "    print('\\r⠋ Fetching...\\rclaude-sonnet-5-5-medium       Claude Sonnet 5.5 (Medium)')\n"
+        "elif sys.argv[1:] == ['usage', '--json']:\n"
+        "    print(json.dumps({'status':'SUCCESS','command':{'name':'usage','data':{'groups':[{'name':'Gemini Models','buckets':[{'id':'gemini-5h','window':'5h','remaining_fraction':0.8,'reset_time':'2026-12-10T12:00:00Z'}]}]}}}))\n"
+    )
+    fake_agy.chmod(0o700)
+    profile = {"adapter": "antigravity_cli", "executable": str(fake_agy)}
+    cat = asyncio.run(model_catalog(profile))
+    assert [m["id"] for m in cat["models"]] == ["gemini-4-neon-high", "claude-sonnet-5-5-medium"]
+    acc = asyncio.run(account_status(profile))
+    assert acc["authenticated"] == "yes"
+    assert acc["limits"]["gemini-5h"]["usedPercent"] == 20
+

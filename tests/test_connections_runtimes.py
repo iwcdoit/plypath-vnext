@@ -140,7 +140,7 @@ def test_connection_management_api(tmp_path):
     with TestClient(
         create_app(tmp_path / "api", run_agents=False), headers={"X-Plypath-Request": "1"}
     ) as client:
-        assert len(client.get("/api/runtimes").json()) == 8
+        assert len(client.get("/api/runtimes").json()) == 9
         response = client.post(
             "/api/connections", json={"id": "work-b", "name": "工作 Plus", "runtime_id": "codex_cli"}
         )

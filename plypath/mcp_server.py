@@ -13,7 +13,7 @@ from .domain import DomainError
 TOOLS = [
     {
         "name": "plypath_agents",
-        "description": "查看本机已安装的原生 CLI（codex / dsh / claude / gemini）及被动健康熔断状态，零探活开销。",
+        "description": "查看本机已安装的原生 CLI（codex / dsh / agy / claude / gemini）及被动健康熔断状态，零探活开销。",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
@@ -24,7 +24,7 @@ TOOLS = [
     {
         "name": "plypath_run",
         "description": (
-            "调度任意本机原生 CLI（codex / dsh / claude / gemini / auto）执行任务。"
+            "调度任意本机原生 CLI（codex / dsh / agy / claude / gemini / auto）执行任务。"
             "排查任务区分 quick_triage（着急版：结论先行、拿到决定性证据即早停、零Worktree只读）"
             "和 investigate（常规版：拆假设、完整证据链收敛、零Worktree只读）；"
             "大脑已定方案需强行动力落地时使用 exec_plan + write=true。"
@@ -38,7 +38,7 @@ TOOLS = [
                 "cwd": {"type": "string", "default": ".", "description": "目标仓库或工作目录路径"},
                 "agent": {
                     "type": "string",
-                    "enum": ["auto", "codex", "dsh", "claude", "gemini"],
+                    "enum": ["auto", "codex", "dsh", "agy", "claude", "gemini"],
                     "default": "auto",
                     "description": "指定执行 CLI，默认 auto 按健康熔断状态自动路由",
                 },
@@ -64,7 +64,7 @@ TOOLS = [
             "required": ["agent", "session_ref", "task"],
             "additionalProperties": False,
             "properties": {
-                "agent": {"type": "string", "enum": ["codex", "dsh", "claude", "gemini"]},
+                "agent": {"type": "string", "enum": ["codex", "dsh", "agy", "claude", "gemini"]},
                 "session_ref": {"type": "string", "minLength": 1},
                 "task": {"type": "string", "minLength": 1},
                 "cwd": {"type": "string", "default": "."},

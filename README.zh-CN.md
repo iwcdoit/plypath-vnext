@@ -4,13 +4,13 @@
 
 **轻量、模型中立的本地多 Agent 协作枢纽与工程工作台。**
 
-Plypath 让任意本机原生 Coding CLI（**Codex**、**Claude Code**、**DeepSeek Harness**、**Gemini CLI** 及标准 **ACP v1** 运行时）都可以随时充当“大脑”或“手脚”——框架不束缚模型，而是以极简提示词、被动熔断路由与双层只读隔离，将每个模型的原生能力发挥到极致。
+Plypath 让任意本机原生 Coding CLI（**Codex**、**Claude Code**、**DeepSeek Harness**、**Antigravity CLI (`agy`)**、**Gemini CLI** 及标准 **ACP v1** 运行时）都可以随时充当“大脑”或“手脚”——框架不束缚模型，而是以极简提示词、被动熔断路由与双层只读隔离，将每个模型的原生能力发挥到极致。
 
 ---
 
 ## 核心特性
 
-- **流动大脑 & 多 CLI 统一枢纽**：自由切换 Codex、Claude Code、DeepSeek Harness（`dsh`）、Gemini CLI、OpenCode、Cursor、Qoder 与通用 ACP 运行时。完全复用各 CLI 原生登录与配置，绝不读取、复制或保存认证材料。
+- **流动大脑 & 多 CLI 统一枢纽**：自由切换 Codex、Claude Code、DeepSeek Harness（`dsh`）、Antigravity CLI（`agy`）、Gemini CLI、OpenCode、Cursor、Qoder 与通用 ACP 运行时。完全复用各 CLI 原生登录与配置，绝不读取、复制或保存认证材料。
 - **排查双版本 + 可插拔轻量模式**：
   - **`quick_triage`（急查 · 着急版）**：结论先行（首段 1–3 句直接定性）+ 1–3 条最直接的一手证据 + **拿到决定性证据立即早停**，禁止面面俱到全仓扫一遍；默认原地只读、零 Worktree、低延迟推理。
   - **`investigate`（排查 · 常规版）**：系统拆解假设、交叉核对日志/数据/源码、收敛完整根因与影响面，可按需并行委派协作者核对。
@@ -34,7 +34,7 @@ Plypath 让任意本机原生 Coding CLI（**Codex**、**Claude Code**、**DeepS
 
 - **Python 3.11+**、**Git**、推荐使用 **uv**
 - **Node.js 20.19+ / 22.12+**（仅构建前端工作台时需要）
-- 本机已安装并登录至少一个原生 CLI（`codex`、`claude`、`dsh`、`gemini` 等）
+- 本机已安装并登录至少一个原生 CLI（`codex`、`claude`、`dsh`、`agy`、`gemini` 等）
 
 ### 1. 终端无头直跑（急查日志 / 定向执行最高效）
 
@@ -94,7 +94,7 @@ plypath/
   health.py       被动 TTL 熔断缓存（health.json）
   headless.py     无头极速直跑引擎（零 Worktree 只读、自动降级与会话续聊）
   mcp_server.py   标准 stdio MCP 枢纽（供任意宿主调度本机多 CLI）
-  adapters/       Codex / Claude Code / DeepSeek Harness / Gemini / ACP v1 适配层
+  adapters/       Codex / Claude Code / DeepSeek Harness / Antigravity (agy) / Gemini / ACP v1 适配层
   context.py      按模式最小化上下文组装
   kernel.py       Task / Run / Delegation / Deliverable / HumanAction 状态机
   runtime.py      异步子进程调度器与本地协作 RPC 桥

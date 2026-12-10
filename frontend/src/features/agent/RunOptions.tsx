@@ -12,7 +12,7 @@ export type Notify = (text: string) => void;
 type Panel = "agent" | "model" | "priority";
 type Props = {
   profiles: Profile[]; options: Options; onChange: (patch: Options) => void;
-  notify: Notify; disabled?: boolean; taskDefault?: string; ownerPinned?: boolean;
+  notify: Notify; disabled?: boolean; taskDefault?: string; ownerPinned?: boolean; hidePriority?: boolean;
 };
 
 export function ownerChoices(profiles: Profile[]) {
@@ -248,7 +248,7 @@ function CollaboratorSettings({profiles, candidates, options, onChange}: Pick<Pr
 }
 
 export function RunOptions(props: Props) {
-  const { profiles, options, onChange, notify, disabled, taskDefault, ownerPinned } = props;
+  const { profiles, options, onChange, notify, disabled, taskDefault, ownerPinned, hidePriority } = props;
   const collaborationHelpId = useId();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [role, chooseRole] = useState("owner");
@@ -371,7 +371,7 @@ export function RunOptions(props: Props) {
         </Tabs.Content>
       </Tabs.Root>
     </Popover>
-    <Popover label="执行目标" open={panel === "priority"} setOpen={expand("priority")} onCloseAutoFocus={restoreFocus("priority")}
+    {!hidePriority && <Popover label="执行目标" open={panel === "priority"} setOpen={expand("priority")} onCloseAutoFocus={restoreFocus("priority")}
       trigger={<Button variant="chip" aria-label="执行目标" disabled={disabled}><Gauge size={16}/><span>{priorities[priority]}</span><ChevronDown size={12}/></Button>}>
       <RadioGroup.Root value={priority} onValueChange={value => onChange({priority:value as Priority})} aria-label="执行目标选项" className="segmented priority-segments">
         {(["quick_triage","investigate","balanced","exec_plan","systemic"] as const).map(value =>
@@ -383,7 +383,7 @@ export function RunOptions(props: Props) {
           items={[{value:"this_turn",label:"仅下次运行"},{value:"task",label:"持续此任务"}]}/>
           <small className="muted">仅下次运行后，将恢复任务默认配置。</small></div>
       </details>}
-    </Popover>
+    </Popover>}
     {saving && <Dialog title="保存偏好组合" onClose={() => savePreset(false)} description="在其他任务中快速应用 Agent、模型和执行目标。"
       footer={<Button variant="primary" disabled={!presetName.trim() || busy} onClick={() => void persistPreset()}>保存组合</Button>}>
       <label className="field">组合名称<input className="text-input" value={presetName} maxLength={100} onChange={event => namePreset(event.target.value)}/></label>

@@ -22,6 +22,52 @@ async def model_catalog(profile: dict) -> dict:
             return {**report, "reason": "请先在 DeepSeek 桌面选择原生账号的模型"}
         item = dict(id=current["model"], name=current["model"], reasoning_efforts=[], fast=False)
         return {**report, "models": [item], "source": "native_desktop_selection", "reason": None}
+    if profile["adapter"] == "antigravity_cli":
+        import re
+
+        process = None
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *native_prefix(profile),
+                "models",
+                env=native_environment(profile=profile),
+                start_new_session=True,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            out, _ = await asyncio.wait_for(process.communicate(), 20)
+            models = []
+            for raw_line in out.decode(errors="replace").splitlines():
+                clean_line = raw_line.rsplit("\r", 1)[-1].strip()
+                match = re.match(r"^([a-zA-Z0-9][a-zA-Z0-9._-]+)(?:\t+|\s{2,})(.+)$", clean_line)
+                if not match:
+                    continue
+                model_id, display = match.group(1), match.group(2).strip()
+                models.append(
+                    dict(
+                        id=model_id,
+                        name=display,
+                        reasoning_efforts=["low", "medium", "high", "xhigh", "max"],
+                        fast=None,
+                        state="available",
+                        access_verified=False,
+                    )
+                )
+            if models:
+                return {**report, "models": models, "source": "native_cli_models", "reason": None}
+            return {**report, "reason": "未从 agy models 读取到可用模型，请确认已完成 Antigravity 登录"}
+        except (OSError, ValueError, asyncio.TimeoutError):
+            return {**report, "reason": "原生模型目录暂不可读取，可沿用原生配置或稍后刷新"}
+        finally:
+            if process and process.returncode is None:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    await asyncio.wait_for(process.wait(), 2)
+                except (ProcessLookupError, asyncio.TimeoutError):
+                    if process.returncode is None:
+                        os.killpg(process.pid, signal.SIGKILL)
+                        await process.wait()
     if profile["adapter"] in {"opencode_cli", "cursor_cli", "acp"}:
         from .acp import inspect
         try:

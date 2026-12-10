@@ -72,7 +72,7 @@ def select_owner(store, workspace_mode="isolated_write", allow_account_balance=F
         for p in profiles
         if (
             workspace_mode != "read_only"
-            or p["adapter"] in {"codex_cli", "deepseek_harness", "claude_code_cli", "gemini_cli"}
+            or p["adapter"] in {"codex_cli", "deepseek_harness", "claude_code_cli", "antigravity_cli", "gemini_cli"}
         )
         and (
             allow_account_balance

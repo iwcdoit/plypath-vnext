@@ -79,7 +79,7 @@ def main():
 
     run_cmd = commands.add_parser("run", help="无头直跑：按模式调度任意 CLI 执行排查或落地任务")
     run_cmd.add_argument("task", nargs="?", help="任务描述（省略时从 stdin 读取）")
-    run_cmd.add_argument("--agent", "--brain", dest="agent", default="auto", help="auto / codex / dsh / claude / gemini")
+    run_cmd.add_argument("--agent", "--brain", dest="agent", default="auto", help="auto / codex / dsh / agy / claude / gemini")
     run_cmd.add_argument(
         "--mode",
         default="quick_triage",
@@ -110,6 +110,7 @@ def main():
                 ("codex_cli", "codex"),
                 ("claude_code_cli", "claude"),
                 ("deepseek_harness", "dsh"),
+                ("antigravity_cli", "agy"),
                 ("gemini_cli", "gemini"),
                 ("opencode_cli", "opencode"),
             ]

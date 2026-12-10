@@ -1,160 +1,448 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUp, ChevronDown, Plus, SlidersHorizontal } from "lucide-react";
-import { Button, Field, Select } from "../../components/ui/primitives";
+import { ArrowUp, Compass, Eye, FilePenLine, Play, Plus, Search, Sparkles, Zap } from "lucide-react";
+import { Button, Select } from "../../components/ui/primitives";
 import { api, describeError, taskPath } from "../../lib/api";
-import { modelName, profileName } from "../../lib/display";
-import type { NewTaskPreferences, Options, Profile, Project, Task, WorkMode } from "../../lib/types";
+import type { NewTaskPreferences, Options, Priority, Profile, Project, Task, WorkMode } from "../../lib/types";
 import { RunOptions, type Notify } from "../agent/RunOptions";
 import { baseOptions, useStoredDraft } from "./drafts";
 import { AttachmentStrip, useAttachments } from "./Attachments";
 
-type Policy = { workspace_mode:WorkMode;max_runs:number;allow_account_balance:boolean;require_integration:boolean; };
-const defaultPolicy:Policy={workspace_mode:"isolated_write", max_runs:3, allow_account_balance:false, require_integration:false};
+const DEFAULT_MAX_RUNS = 50;
 
-function handleComposerKey(event:KeyboardEvent<HTMLTextAreaElement>, setText:(value:string)=>void) {
+const MODE_CARDS: {
+  id: "quick_triage" | "investigate" | "balanced" | "exec_plan" | "systemic";
+  label: string;
+  hint: string;
+  placeholder: string;
+  readonly: boolean;
+}[] = [
+  {
+    id: "quick_triage",
+    label: "急查",
+    hint: "着急排查版：结论先行、只抓 1–3 条核心证据即早停，原地只读不扫全仓。",
+    placeholder: "例如：急查订单 xxx 扣款失败的直接原因，先给结论和最关键日志…",
+    readonly: true,
+  },
+  {
+    id: "investigate",
+    label: "排查",
+    hint: "常规排查版：拆假设、交叉核对日志/数据与源码，收敛完整根因与影响面。",
+    placeholder: "例如：系统排查支付回调延迟的完整链路、影响面与修复方案…",
+    readonly: true,
+  },
+  {
+    id: "balanced",
+    label: "原生",
+    hint: "极简注入，100% 释放模型原生工程与协作能力，不附加框架仪式。",
+    placeholder: "描述你要解决的问题或开发需求…",
+    readonly: false,
+  },
+  {
+    id: "exec_plan",
+    label: "执行",
+    hint: "大脑派活版：严格按既定方案与文件范围落地改码并跑测试，不发散讨论。",
+    placeholder: "贴入已定好的修改方案和验收测试命令，直接交给高行动力模型落地…",
+    readonly: false,
+  },
+  {
+    id: "systemic",
+    label: "系统",
+    hint: "长程交付版：跨模块深度重构，保留目标记忆与多阶段交付验收。",
+    placeholder: "描述跨模块整体目标与完成条件…",
+    readonly: false,
+  },
+];
+
+function modeIcon(id: (typeof MODE_CARDS)[number]["id"]) {
+  if (id === "quick_triage") return <Zap size={14} />;
+  if (id === "investigate") return <Search size={14} />;
+  if (id === "exec_plan") return <Play size={13} />;
+  if (id === "systemic") return <Compass size={14} />;
+  return <Sparkles size={14} />;
+}
+
+function normalizeMode(priority?: Priority): (typeof MODE_CARDS)[number]["id"] {
+  if (priority === "fastest_reliable" || priority === "quick_triage") return "quick_triage";
+  if (priority === "investigate") return "investigate";
+  if (priority === "exec_plan") return "exec_plan";
+  if (priority === "systemic" || priority === "thorough") return "systemic";
+  return "balanced";
+}
+
+function handleComposerKey(event: KeyboardEvent<HTMLTextAreaElement>, setText: (value: string) => void) {
   if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
   if (event.metaKey || event.ctrlKey) {
     event.preventDefault();
     const input = event.currentTarget;
     const start = input.selectionStart;
     const end = input.selectionEnd;
-    setText(input.value.slice(0,start) + "\n" + input.value.slice(end));
-    requestAnimationFrame(() => { input.selectionStart = input.selectionEnd = start + 1; });
+    setText(input.value.slice(0, start) + "\n" + input.value.slice(end));
+    requestAnimationFrame(() => {
+      input.selectionStart = input.selectionEnd = start + 1;
+    });
   } else if (!event.shiftKey && !event.altKey) {
     event.preventDefault();
     event.currentTarget.form?.requestSubmit();
   }
 }
 
-export function NewTask({profiles,projects,projectId,setProject,defaultOwner,disabled,addProject,onCreated,notify,remembered,remember}:{
-  profiles:Profile[];projects:Project[];projectId:string;setProject:(id:string)=>void;defaultOwner?:string;disabled:boolean;
-  addProject:()=>void;onCreated:(task:Task)=>void;notify:Notify;
-  remembered?:NewTaskPreferences;remember:(value:NewTaskPreferences)=>void;
+export function NewTask({
+  profiles,
+  projects,
+  projectId,
+  setProject,
+  defaultOwner,
+  disabled,
+  addProject,
+  onCreated,
+  notify,
+  remembered,
+  remember,
+}: {
+  profiles: Profile[];
+  projects: Project[];
+  projectId: string;
+  setProject: (id: string) => void;
+  defaultOwner?: string;
+  disabled: boolean;
+  addProject: () => void;
+  onCreated: (task: Task) => void;
+  notify: Notify;
+  remembered?: NewTaskPreferences;
+  remember: (value: NewTaskPreferences) => void;
 }) {
-  const [goal,setGoal,clearGoal]=useStoredDraft("plypath.newGoal","");
-  const [patch,writePatch,clearPatch]=useStoredDraft<Options>("plypath.intent.new",{});
-  const [policy,setPolicy]=useState<Policy>(()=>remembered?{workspace_mode:remembered.workspace_mode,max_runs:remembered.max_runs,allow_account_balance:remembered.allow_account_balance,require_integration:remembered.require_integration}:defaultPolicy);
-  const options = {...baseOptions(undefined,defaultOwner),...remembered?.execution_options,...patch};
-  const [busy,setBusy]=useState(false);
-  const attached=useAttachments("new");
-  const [error,setError]=useState("");
-  const owner=profiles.find(p=>p.id===options.owner_profile_id);
-  const wallet=owner?.adapter==="deepseek_harness" || owner?.capability?.account_mode==="native_wallet";
-  const selected=projects.find(p=>p.id===projectId);
-  function persist(nextOptions=options,nextPolicy=policy,nextProject=projectId) {
-    remember({...nextPolicy,project_id:nextProject,execution_options:nextOptions});
+  const [goal, setGoal, clearGoal] = useStoredDraft("plypath.newGoal", "");
+  const [patch, writePatch, clearPatch] = useStoredDraft<Options>("plypath.intent.new", {});
+  const [workMode, setWorkMode] = useState<WorkMode>(() => remembered?.workspace_mode ?? "read_only");
+  const options: Options = { ...baseOptions(undefined, defaultOwner), ...remembered?.execution_options, ...patch };
+  const activeMode = normalizeMode(options.priority);
+  const modeCard = MODE_CARDS.find((item) => item.id === activeMode) ?? MODE_CARDS[2];
+  const [busy, setBusy] = useState(false);
+  const attached = useAttachments("new");
+  const [error, setError] = useState("");
+  const selected = projects.find((p) => p.id === projectId);
+
+  function persist(nextOptions = options, nextMode = workMode, nextProject = projectId) {
+    remember({
+      workspace_mode: nextMode,
+      max_runs: DEFAULT_MAX_RUNS,
+      allow_account_balance: true,
+      require_integration: false,
+      project_id: nextProject,
+      execution_options: nextOptions,
+    });
   }
-  function changePolicy(next:Policy){setPolicy(next);persist(options,next);}
-  useEffect(()=>{if(projectId&&remembered?.project_id!==projectId)persist();},[projectId,remembered?.project_id]);
-  async function submit(event:FormEvent) {
+
+  function pickMode(id: (typeof MODE_CARDS)[number]["id"]) {
+    const target = MODE_CARDS.find((item) => item.id === id)!;
+    const nextPatch: Options = { ...patch, priority: id };
+    const nextOptions: Options = { ...options, priority: id };
+    const nextWork: WorkMode = target.readonly ? "read_only" : "isolated_write";
+    writePatch(nextPatch);
+    setWorkMode(nextWork);
+    persist(nextOptions, nextWork);
+  }
+
+  function toggleWorkMode() {
+    const next: WorkMode = workMode === "read_only" ? "isolated_write" : "read_only";
+    setWorkMode(next);
+    persist(options, next);
+  }
+
+  useEffect(() => {
+    if (projectId && remembered?.project_id !== projectId) persist();
+  }, [projectId, remembered?.project_id]);
+
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || attached.busy || disabled || (!goal.trim()&&!attached.files.length) || !selected) return;
-    setBusy(true);setError("");
+    if (busy || attached.busy || disabled || (!goal.trim() && !attached.files.length) || !selected) return;
+    setBusy(true);
+    setError("");
     try {
-      const task = await api<Task>("/tasks",{
-        project_id:selected.id,goal:goal.trim()||"请查看并分析这些附件。",owner_profile_id:options.owner_profile_id || "auto",
-        workspace_mode:policy.workspace_mode,max_runs:policy.max_runs,allow_account_balance:policy.allow_account_balance,require_integration:policy.require_integration,
-        execution_options:options,request_id:crypto.randomUUID(),
-        attachment_ids:attached.files.map(file=>file.id),
+      const task = await api<Task>("/tasks", {
+        project_id: selected.id,
+        goal: goal.trim() || "请查看并分析这些附件。",
+        owner_profile_id: options.owner_profile_id || "auto",
+        workspace_mode: workMode,
+        max_runs: DEFAULT_MAX_RUNS,
+        allow_account_balance: true,
+        require_integration: false,
+        execution_options: { ...options, priority: activeMode, scope: "task" },
+        request_id: crypto.randomUUID(),
+        attachment_ids: attached.files.map((file) => file.id),
       });
-      persist();attached.sent();clearGoal();clearPatch();onCreated(task);
-    } catch (failure) { setError(describeError(failure)); }
-    finally { setBusy(false); }
+      persist();
+      attached.sent();
+      clearGoal();
+      clearPatch();
+      onCreated(task);
+    } catch (failure) {
+      setError(describeError(failure));
+    } finally {
+      setBusy(false);
+    }
   }
-  return <div className="new-task-view">
-    <div className="new-task-heading"><h1>你想完成什么？</h1><p>描述要解决的问题，选择项目后开始。</p></div>
-    <form onSubmit={event=>void submit(event)} aria-label="新建任务" onDrop={attached.drop} onDragOver={attached.drag}>
-      <div className="composer new-composer">
-        <textarea aria-label="工程目标" autoFocus value={goal} onPaste={attached.paste} onChange={event=>setGoal(event.target.value)} maxLength={30000}
-          placeholder="例如，检查本次改动影响的模块，找出缺口并验证修复…"
-          onKeyDown={event=>handleComposerKey(event,setGoal)}/>
-        <AttachmentStrip files={attached.files} remove={attached.remove} disabled={busy||attached.busy}/>
-        <div className="composer-bar">
-          {attached.picker}
-          <div className="new-project-controls">
-            <Select label="任务项目" value={selected?.id || ""} placeholder="选择项目" onChange={id=>{setProject(id);persist(options,policy,id);}} disabled={!projects.length}
-              items={projects.map(p=>({value:p.id,label:p.name}))}/>
-            {!projects.length && <Button variant="ghost" onClick={addProject}><Plus size={15}/>添加项目</Button>}
-          </div>
-          <RunOptions profiles={profiles} options={options} onChange={value=>{
-            const nextOptions = {...options,...value};
-            let nextPolicy = policy;
-            if (value.priority === "quick_triage" || value.priority === "investigate") {
-              nextPolicy = {...policy, workspace_mode: "read_only"};
-              setPolicy(nextPolicy);
-            }
-            writePatch({...patch,...value});
-            persist(nextOptions, nextPolicy);
-          }} notify={notify} disabled={busy || disabled}/>
-          <Button variant="primary" type="submit" className="send-button" disabled={disabled||busy||attached.busy||(!goal.trim()&&!attached.files.length)||!selected}><ArrowUp size={16}/>开始任务</Button>
-        </div>
+
+  return (
+    <div className="new-task-view">
+      <div className="new-task-heading">
+        <h1>你想完成什么？</h1>
+        <p>{modeCard.hint}</p>
       </div>
-      <div className="new-task-meta">
-        <details className="compact-disclosure new-policy" open={wallet&&!policy.allow_account_balance ? true : undefined}>
-          <summary><SlidersHorizontal size={14}/><span>{policy.workspace_mode==="read_only" ? "只读分析":"独立工作区"} · 最多 {policy.max_runs} 次调用</span><ChevronDown size={13}/></summary>
-          <div className="option-stack">
-            <div className="option-grid">
-              <Field label="工作范围"><Select label="工作范围" value={policy.workspace_mode} onChange={value=>changePolicy({...policy,workspace_mode:value as WorkMode})}
-                items={[{value:"isolated_write",label:"独立工作区"},{value:"read_only",label:"只读分析"}]}/></Field>
-              <label className="field">任务调用上限<input className="text-input" type="number" min={1} max={100} required value={policy.max_runs}
-                onChange={event=>changePolicy({...policy,max_runs:Number(event.target.value)||1})}/></label>
+      <div className="mode-strip" role="radiogroup" aria-label="选择执行模式">
+        {MODE_CARDS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="radio"
+            aria-checked={activeMode === item.id}
+            className={`mode-pill ${activeMode === item.id ? "mode-pill-active" : ""}`}
+            onClick={() => pickMode(item.id)}
+            disabled={busy || disabled}
+          >
+            {modeIcon(item.id)}
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </div>
+      <form onSubmit={(event) => void submit(event)} aria-label="新建任务" onDrop={attached.drop} onDragOver={attached.drag}>
+        <div className="composer new-composer">
+          <textarea
+            aria-label="工程目标"
+            autoFocus
+            value={goal}
+            onPaste={attached.paste}
+            onChange={(event) => setGoal(event.target.value)}
+            maxLength={30000}
+            placeholder={modeCard.placeholder}
+            onKeyDown={(event) => handleComposerKey(event, setGoal)}
+          />
+          <AttachmentStrip files={attached.files} remove={attached.remove} disabled={busy || attached.busy} />
+          <div className="composer-bar">
+            {attached.picker}
+            <div className="new-project-controls">
+              <Select
+                label="任务项目"
+                value={selected?.id || ""}
+                placeholder="选择项目"
+                onChange={(id) => {
+                  setProject(id);
+                  persist(options, workMode, id);
+                }}
+                disabled={!projects.length}
+                items={projects.map((p) => ({ value: p.id, label: p.name }))}
+              />
+              {!projects.length && (
+                <Button variant="ghost" onClick={addProject}>
+                  <Plus size={15} />
+                  添加项目
+                </Button>
+              )}
             </div>
-            <label className="check-row"><input type="checkbox" checked={policy.allow_account_balance} onChange={event=>changePolicy({...policy,allow_account_balance:event.target.checked})}/>允许原生账号余额计费</label>
-            <label className="check-row"><input type="checkbox" checked={policy.require_integration} onChange={event=>changePolicy({...policy,require_integration:event.target.checked})}/>结束任务前需完成本地合并</label>
-            {wallet&&!policy.allow_account_balance&&<small className="warning-text">此负责人需要任务余额授权。</small>}
+            <RunOptions
+              profiles={profiles}
+              options={options}
+              hidePriority
+              onChange={(value) => {
+                writePatch({ ...patch, ...value });
+                persist({ ...options, ...value });
+              }}
+              notify={notify}
+              disabled={busy || disabled}
+            />
+            <Button
+              variant="chip"
+              aria-label="切换只读或可写权限"
+              onClick={toggleWorkMode}
+              disabled={busy || disabled}
+              title={workMode === "read_only" ? "当前只读（不改文件），点击切换为可写工作区" : "当前独立可写工作区，点击切换为只读"}
+            >
+              {workMode === "read_only" ? <Eye size={14} /> : <FilePenLine size={14} />}
+              <span>{workMode === "read_only" ? "只读" : "可写"}</span>
+            </Button>
+            <Button
+              variant="primary"
+              type="submit"
+              className="send-button"
+              disabled={disabled || busy || attached.busy || (!goal.trim() && !attached.files.length) || !selected}
+            >
+              <ArrowUp size={16} />
+              开始
+            </Button>
           </div>
-        </details>
-        <span className="shortcut"><kbd>↵</kbd> 开始 · <kbd>⌘</kbd><kbd>↵</kbd> 换行</span>
-      </div>
-      {error&&<p className="inline-error" role="alert">{error}</p>}
-      {attached.error&&<p className="inline-error" role="alert">{attached.error}</p>}
-    </form>
-  </div>;
+        </div>
+        <div className="new-task-meta">
+          <span className="muted">{selected ? `${selected.name} · ${workMode === "read_only" ? "只读零副作用" : "隔离 Git 工作区"}` : "请先选择一个项目"}</span>
+          <span className="shortcut">
+            <kbd>↵</kbd> 开始 · <kbd>⌘</kbd>
+            <kbd>↵</kbd> 换行
+          </span>
+        </div>
+        {error && (
+          <p className="inline-error" role="alert">
+            {error}
+          </p>
+        )}
+        {attached.error && (
+          <p className="inline-error" role="alert">
+            {attached.error}
+          </p>
+        )}
+      </form>
+    </div>
+  );
 }
 
-export function FollowupComposer({task,profiles,patch,changeOptions,clearOptions,disabled,budgetExhausted,replacesRun,notify,onSent,focusRef}:{
-  task:Task;profiles:Profile[];patch:Options;changeOptions:(options:Options)=>void;clearOptions:()=>void;disabled:boolean;
-  budgetExhausted:boolean; replacesRun:boolean;
-  notify:Notify;onSent:()=>void;focusRef?:(focus:()=>void)=>void;
+export function FollowupComposer({
+  task,
+  runCount,
+  profiles,
+  patch,
+  changeOptions,
+  clearOptions,
+  disabled,
+  replacesRun,
+  notify,
+  onSent,
+  focusRef,
+  canDeepDive,
+}: {
+  task: Task;
+  runCount: number;
+  profiles: Profile[];
+  patch: Options;
+  changeOptions: (options: Options) => void;
+  clearOptions: () => void;
+  disabled: boolean;
+  replacesRun: boolean;
+  notify: Notify;
+  onSent: () => void;
+  focusRef?: (focus: () => void) => void;
+  canDeepDive?: boolean;
 }) {
-  const [text,setText,clear]=useStoredDraft(`plypath.draft.${task.id}`,"");
-  const [busy,setBusy]=useState(false);
-  const attached=useAttachments("task:"+task.id);
-  const [error,setError]=useState("");
-  const input=useRef<HTMLTextAreaElement>(null);
-  const actualText=useRef(text);actualText.current=text;
-  focusRef?.(()=>{
-    if(!actualText.current.trim())setText("继续推进未完事项，并核对现有实现和验证依据。");
+  const [text, setText, clear] = useStoredDraft(`plypath.draft.${task.id}`, "");
+  const [busy, setBusy] = useState(false);
+  const attached = useAttachments("task:" + task.id);
+  const [error, setError] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const actualText = useRef(text);
+  actualText.current = text;
+  focusRef?.(() => {
+    if (!actualText.current.trim()) setText("继续推进未完事项，并核对现有实现和验证依据。");
     input.current?.focus();
   });
-  const defaults=baseOptions(task);
-  const options={...defaults,...patch};
-  const owner=profiles.find(p=>p.id===options.owner_profile_id);
-  async function submit(event:FormEvent) {
-    event.preventDefault();
-    if(disabled||budgetExhausted||busy||attached.busy||(!text.trim()&&!attached.files.length))return;
-    setError("");setBusy(true);
-    try {
-      await api(taskPath(task.id)+"/messages",{text:text.trim()||"请结合这些附件继续处理。",execution_options:patch,request_id:crypto.randomUUID(),attachment_ids:attached.files.map(file=>file.id)});
-      if(actualText.current===text)clear();
-      attached.sent();clearOptions();onSent();
-    } catch(failure) { setError(describeError(failure)); }
-    finally { setBusy(false); }
+  const defaults = baseOptions(task);
+  const options = { ...defaults, ...patch };
+
+  async function ensureCapacity() {
+    if (runCount < task.max_runs && task.allow_account_balance) return;
+    const nextMax = Math.min(100, Math.max(task.max_runs, runCount + 20));
+    await api(
+      taskPath(task.id) + "/policy",
+      {
+        max_runs: nextMax,
+        allow_account_balance: true,
+        require_integration: task.require_integration,
+        expected_policy_revision: task.policy_revision || 0,
+      },
+      "PATCH",
+    );
   }
-  return <form className="followup-form" aria-label="继续沟通" onSubmit={event=>void submit(event)} onDrop={attached.drop} onDragOver={attached.drag}>
-    <div className="composer followup-composer">
-      <textarea aria-label="补充要求" ref={input} maxLength={30000} value={text} onPaste={attached.paste} onChange={event=>setText(event.target.value)} placeholder="补充要求，或继续推进这项任务…"
-        onKeyDown={event=>handleComposerKey(event,setText)}/>
-      <AttachmentStrip files={attached.files} remove={attached.remove} disabled={busy||attached.busy}/>
-      <div className="composer-bar">
-        {attached.picker}
-        <RunOptions profiles={profiles} options={options} taskDefault={defaults.owner_profile_id} onChange={value=>changeOptions({...patch,...value})} notify={notify} disabled={disabled||busy}/>
-        <Button variant="primary" type="submit" className="send-button" disabled={disabled||budgetExhausted||busy||attached.busy||(!text.trim()&&!attached.files.length)}><ArrowUp size={16}/>发送</Button>
+
+  async function sendPayload(messageText: string, overridePatch?: Options) {
+    if (disabled || busy || attached.busy || (!messageText.trim() && !attached.files.length)) return;
+    setError("");
+    setBusy(true);
+    try {
+      await ensureCapacity();
+      await api(taskPath(task.id) + "/messages", {
+        text: messageText.trim() || "请结合这些附件继续处理。",
+        execution_options: overridePatch ?? patch,
+        request_id: crypto.randomUUID(),
+        attachment_ids: attached.files.map((file) => file.id),
+      });
+      if (actualText.current === text) clear();
+      attached.sent();
+      clearOptions();
+      onSent();
+    } catch (failure) {
+      setError(describeError(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    await sendPayload(text);
+  }
+
+  return (
+    <form className="followup-form" aria-label="继续沟通" onSubmit={(event) => void submit(event)} onDrop={attached.drop} onDragOver={attached.drag}>
+      {canDeepDive && !replacesRun && (
+        <div className="quick-followup-bar">
+          <Button
+            variant="chip"
+            disabled={disabled || busy}
+            onClick={() =>
+              void sendPayload("基于上面的急查结论，请按常规排查模式进一步深挖完整链路、影响范围与修复建议。", {
+                ...patch,
+                priority: "investigate",
+                scope: "task",
+              })
+            }
+          >
+            <Search size={13} />
+            <span>顺着结论继续深挖（切常规排查）</span>
+          </Button>
+        </div>
+      )}
+      <div className="composer followup-composer">
+        <textarea
+          aria-label="补充要求"
+          ref={input}
+          maxLength={30000}
+          value={text}
+          onPaste={attached.paste}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="继续追问，或切换大脑/模式深入处理…"
+          onKeyDown={(event) => handleComposerKey(event, setText)}
+        />
+        <AttachmentStrip files={attached.files} remove={attached.remove} disabled={busy || attached.busy} />
+        <div className="composer-bar">
+          {attached.picker}
+          <RunOptions
+            profiles={profiles}
+            options={options}
+            taskDefault={defaults.owner_profile_id}
+            onChange={(value) => changeOptions({ ...patch, ...value })}
+            notify={notify}
+            disabled={disabled || busy}
+          />
+          <Button
+            variant="primary"
+            type="submit"
+            className="send-button"
+            disabled={disabled || busy || attached.busy || (!text.trim() && !attached.files.length)}
+          >
+            <ArrowUp size={16} />
+            发送
+          </Button>
+        </div>
       </div>
-    </div>
-    <div className="composer-caption"><span>下一轮配置 · {profileName(owner,options.owner_profile_id)} · {modelName(options.model || owner?.model || owner?.capability?.native_model?.model,owner)} · {Object.keys(patch).length ? options.scope==="task"?"持续此任务":"仅本轮" : "沿用任务默认"}</span><span className="shortcut"><kbd>↵</kbd> 发送 · <kbd>⌘</kbd><kbd>↵</kbd> 换行</span></div>
-    {replacesRun&&options.owner_profile_id!==task.current_owner&&<p className="muted composer-handoff">切换已留在草稿中。发送后，当前运行会停止并保存工作区，新负责人将在同一任务接续。</p>}
-    {error&&<p className="inline-error" role="alert">{error}</p>}
-    {attached.error&&<p className="inline-error" role="alert">{attached.error}</p>}
-  </form>;
+      {replacesRun && options.owner_profile_id !== task.current_owner && (
+        <p className="muted composer-handoff">发送后将停止当前运行，并由新选定的大脑无缝接续。</p>
+      )}
+      {error && (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      )}
+      {attached.error && (
+        <p className="inline-error" role="alert">
+          {attached.error}
+        </p>
+      )}
+    </form>
+  );
 }

@@ -4,13 +4,13 @@ English | [简体中文](README.zh-CN.md)
 
 **A lightweight, model-neutral local multi-agent hub and engineering workbench for native coding CLIs.**
 
-Plypath lets you treat any native coding CLI (**Codex**, **Claude Code**, **DeepSeek Harness**, **Gemini CLI**, or any **ACP v1** runtime) as a fluid "brain" or "hands"—amplifying each model's native strengths instead of wrapping it in a rigid framework.
+Plypath lets you treat any native coding CLI (**Codex**, **Claude Code**, **DeepSeek Harness**, **Antigravity CLI (`agy`)**, **Gemini CLI**, or any **ACP v1** runtime) as a fluid "brain" or "hands"—amplifying each model's native strengths instead of wrapping it in a rigid framework.
 
 ---
 
 ## Key Capabilities
 
-- **Fluid Brain & Native CLI Hub**: Seamlessly switch between Codex, Claude Code, DeepSeek Harness (`dsh`), Gemini CLI, OpenCode, Cursor, Qoder, and generic ACP runtimes. Plypath never copies or stores your credentials—it uses each CLI's native login directly.
+- **Fluid Brain & Native CLI Hub**: Seamlessly switch between Codex, Claude Code, DeepSeek Harness (`dsh`), Antigravity CLI (`agy`), Gemini CLI, OpenCode, Cursor, Qoder, and generic ACP runtimes. Plypath never copies or stores your credentials—it uses each CLI's native login directly.
 - **Two Dedicated Investigation Modes + Pluggable Prompts**:
   - **`quick_triage` (Urgent Triage)**: Verdict-first (1–3 sentences upfront), 1–3 direct primary evidences, explicit early-stop once decisive evidence is found—no over-broad scanning. Runs in-place read-only with zero worktrees and low-latency reasoning.
   - **`investigate` (Standard Investigation)**: Structured hypothesis decomposition, cross-checking logs/data/code, full root-cause & blast-radius convergence, with optional parallel delegation.
@@ -35,7 +35,7 @@ Plypath lets you treat any native coding CLI (**Codex**, **Claude Code**, **Deep
 
 - **Python 3.11+**, **Git**, **uv** (recommended)
 - **Node.js 20.19+ / 22.12+** (only needed when building the React web workbench)
-- One or more native CLIs installed and signed in (`codex`, `claude`, `dsh`, `gemini`, etc.)
+- One or more native CLIs installed and signed in (`codex`, `claude`, `dsh`, `agy`, `gemini`, etc.)
 
 ### 1. Headless CLI (Fastest for Daily Debugging & Execution)
 
@@ -95,7 +95,7 @@ plypath/
   health.py       Passive TTL circuit breaker (health.json)
   headless.py     Zero-worktree headless runner with auto-fallback & session resume
   mcp_server.py   Stdio MCP hub exposing local CLIs to any host
-  adapters/       Thin adapters for Codex, Claude Code, DeepSeek Harness, Gemini, and ACP v1
+  adapters/       Thin adapters for Codex, Claude Code, DeepSeek Harness, Antigravity (agy), Gemini, and ACP v1
   context.py      Minimal mode-driven context assembly
   kernel.py       Task, Run, Delegation, Deliverable, and HumanAction state machine
   runtime.py      Async subprocess dispatcher & local collaboration RPC bridge
